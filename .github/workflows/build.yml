@@ -1,0 +1,48 @@
+name: build-tws-player
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache ESP-ADF 与 ESP-IDF
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/esp-adf
+            ~/esp-idf
+            ~/.espressif
+          key: esp-adf-v2x-idf553
+
+      - name: 准备 ESP-IDF 5.5.3 与 ESP-ADF v2.x
+        run: |
+          if [ ! -d ~/esp-idf ]; then
+            git clone -b v5.5.3 --depth 1 --recursive https://github.com/espressif/esp-idf.git ~/esp-idf
+          fi
+          if [ ! -d ~/esp-adf ]; then
+            git clone -b release/v2.x --depth 1 --recursive https://github.com/espressif/esp-adf.git ~/esp-adf
+          fi
+          cd ~/esp-idf && ./install.sh esp32
+
+      - name: 编译
+        run: |
+          export ADF_PATH=~/esp-adf
+          export IDF_PATH=~/esp-idf
+          . $IDF_PATH/export.sh
+          idf.py set-target esp32
+          idf.py build
+
+      - name: 输出固件
+        uses: actions/upload-artifact@v4
+        with:
+          name: tws-player-firmware
+          path: |
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+            build/tws_player.bin
