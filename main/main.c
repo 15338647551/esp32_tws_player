@@ -807,10 +807,13 @@ static esp_err_t h_wifi(httpd_req_t *req)
     const char *ssid = cJSON_GetStringValue(cJSON_GetObjectItem(j, "ssid"));
     const char *pass = cJSON_GetStringValue(cJSON_GetObjectItem(j, "pass"));
     if (!ssid || !ssid[0]) { cJSON_Delete(j); return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"ssid空\"}"); }
+    bool keep_old_pass = (!pass || !pass[0]) && s_wifi_pass[0] && strcmp(ssid, s_wifi_ssid) == 0;
     strncpy(s_wifi_ssid, ssid, sizeof(s_wifi_ssid) - 1);
     s_wifi_ssid[sizeof(s_wifi_ssid) - 1] = 0;
-    strncpy(s_wifi_pass, pass ? pass : "", sizeof(s_wifi_pass) - 1);
-    s_wifi_pass[sizeof(s_wifi_pass) - 1] = 0;
+    if (!keep_old_pass) {
+        strncpy(s_wifi_pass, pass ? pass : "", sizeof(s_wifi_pass) - 1);
+        s_wifi_pass[sizeof(s_wifi_pass) - 1] = 0;
+    }
     cJSON_Delete(j);
     nvs_save_wifi();
     wifi_apply_sta();

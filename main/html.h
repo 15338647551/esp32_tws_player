@@ -80,6 +80,8 @@ static const char INDEX_HTML[] =
 "async function refreshStatus(){\n"
 " try{\n"
 "  const s=await jget('/api/status');\n"
+"  if(s.ssid && !$('ssid').value)$('ssid').value=s.ssid;\n"
+"  if(s.wifi_ok)$('pass').placeholder='已保存密码，改网络再填';else $('pass').placeholder='密码（开放网络留空）';\n"
 "  $('st').innerHTML='<span>WiFi: '+(s.wifi_ok?'<b class=ok>'+esc(s.ip)+'</b>':'<b class=no>未连接</b>')+'</span>'\n"
 "   +'<span>蓝牙: '+(s.bt_conn?'<b class=ok>'+esc(s.bt_name||'已连接')+'</b>':'<b class=no>未连接</b>')+'</span>'\n"
 "   +'<span>播放: '+(s.playing?'<b class=ok>中</b>':'<b class=no>停</b>')+'</span>'\n"
