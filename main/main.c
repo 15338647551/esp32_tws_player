@@ -25,6 +25,9 @@
 #include "esp_http_server.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
+#include "esp_sntp.h"
+#include <time.h>
+#include <sys/time.h>
 #include "cJSON.h"
 #include "sdkconfig.h"
 
@@ -245,6 +248,17 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&e->ip_info.ip));
         ESP_LOGI(TAG, "拿到IP: %s  http://%s/", s_ip, s_ip);
         s_wifi_ok = true;
+        /* 对时：TLS 校验证书要正确时间，不然 https 拉流直接失败 */
+        static bool sntp_started = false;
+        if (!sntp_started) {
+            sntp_started = true;
+            setenv("TZ", "CST-8", 1);
+            tzset();
+            esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
+            esp_sntp_setservername(0, "ntp.aliyun.com");
+            esp_sntp_init();
+            ESP_LOGI(TAG, "SNTP已启动");
+        }
     }
 }
 
@@ -317,7 +331,7 @@ static void pipeline_build(void)
     audio_pipeline_register(s_pipeline, s_raw, "raw");
     const char *tags[3] = {"http", "mp3", "raw"};
     audio_pipeline_link(s_pipeline, tags, 3);
-    audio_element_set_input_timeout(s_raw, pdMS_TO_TICKS(30));
+    audio_element_set_input_timeout(s_raw, pdMS_TO_TICKS(300));
     s_pipeline_ready = true;
     ESP_LOGI(TAG, "管线就绪");
 }
@@ -948,32 +962,36 @@ static char *http_get_alloc(const char *url, int *out_len)
 {
     esp_http_client_config_t cfg = {
         .url = url,
-        .timeout_ms = 15000,
+        .timeout_ms = 12000,
         .crt_bundle_attach = esp_crt_bundle_attach,
-        .buffer_size = 1024,
+        .buffer_size = 512,
         .buffer_size_tx = 512,
     };
     esp_http_client_handle_t cl = esp_http_client_init(&cfg);
     if (!cl) return NULL;
     char *buf = NULL;
     *out_len = 0;
-    if (esp_http_client_open(cl, 0) == ESP_OK) {
-        esp_http_client_fetch_headers(cl);
-        int cap = 12288;
-        buf = (char *)malloc(cap + 1);
-        if (buf) {
-            int n = 0;
-            while (n < cap) {
-                int r = esp_http_client_read_response(cl, buf + n, cap - n);
-                if (r <= 0) break;
-                n += r;
-            }
-            buf[n] = 0;
-            *out_len = n;
-            ESP_LOGI(TAG, "GET %d bytes", n);
-        }
-        esp_http_client_close(cl);
+    esp_err_t e = esp_http_client_open(cl, 0);
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "HTTP open 失败 %d(%s) heap=%u", (int)e, esp_err_to_name(e), (unsigned)esp_get_free_heap_size());
+        esp_http_client_cleanup(cl);
+        return NULL;
     }
+    esp_http_client_fetch_headers(cl);
+    int cap = 8192;
+    buf = (char *)malloc(cap + 1);
+    if (buf) {
+        int n = 0;
+        while (n < cap) {
+            int r = esp_http_client_read_response(cl, buf + n, cap - n);
+            if (r <= 0) break;
+            n += r;
+        }
+        buf[n] = 0;
+        *out_len = n;
+        ESP_LOGI(TAG, "GET %d bytes heap=%u", n, (unsigned)esp_get_free_heap_size());
+    }
+    esp_http_client_close(cl);
     esp_http_client_cleanup(cl);
     return buf;
 }
