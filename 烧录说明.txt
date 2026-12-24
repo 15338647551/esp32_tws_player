@@ -1,0 +1,42 @@
+ESP32 TWS 蓝牙耳机播放器 —— 烧录与配置说明
+================================================
+
+一、产物
+  firmware/bootloader.bin      → 0x1000
+  firmware/partition-table.bin → 0x8000
+  firmware/tws_player.bin      → 0x10000
+
+二、烧录（USB 接 ESP32 开发板，串口 /dev/ttyUSB0 按实际改）
+  cd /root/esp32-player
+  python3 -m esptool --chip esp32 -p /dev/ttyUSB0 -b 460800 \
+    --before default_reset --after hard_reset write_flash \
+    0x1000 firmware/bootloader.bin \
+    0x8000 firmware/partition-table.bin \
+    0x10000 firmware/tws_player.bin
+
+  或用 IDF：
+  cd /root/esp32-player/tws-player
+  idf.py -p /dev/ttyUSB0 flash monitor
+
+三、配置（烧之前改）
+  最快方式：直接改 sdkconfig.defaults 里这三项，删除 build/ 和 sdkconfig 后重编译：
+    CONFIG_TWS_WIFI_SSID="你的2.4G名称"
+    CONFIG_TWS_WIFI_PASS="密码"
+    CONFIG_TWS_STREAM_URL="https://.../xxx.mp3"
+    CONFIG_TWS_TARGET_NAME="耳机名关键字，留空=第一个音频设备"
+
+  也可以：cd /root/esp32-player/tws-player && idf.py menuconfig
+           → TWS Player 配置
+
+四、上电后行为（看串口日志，115200）
+  1. 初始化 NVS/Wi-Fi/经典蓝牙（本机蓝牙名 ESP-TWS-PLAYER）
+  2. 如果 NVS 有上次配对耳机 → 直接连；连失败 3 次 / 没记录 → 自动扫歌
+  3. 扫描到带 rendering 服务类的设备（耳机/音箱），名字匹配 → 连接
+  4. 配对（SSP 自动确认；PIN 固定 1234）
+  5. 连上后自动 CHECK_SRC_RDY → START → 拉 HTTP MP3 流 → 解码 → 喂给 A2DP
+  6. 断开 3 秒后自动重连；Wi-Fi 断了自动重连
+
+五、注意
+  - 只支持经典蓝牙 A2DP Source；耳机需支持 SBC。
+  - 内存较紧：IRAM 69%、DRAM 51%，已释放弃 BLE。
+  - 日志出现 "A2DP CONNECTED" 后若没声音，看是否出现 "开始拉流"、"源端就绪"。

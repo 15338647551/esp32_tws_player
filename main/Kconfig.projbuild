@@ -1,0 +1,21 @@
+menu "TWS Player 配置"
+
+    config TWS_WIFI_SSID
+        string "Wi-Fi 名称 (2.4G)"
+        default ""
+        help
+            填入你的 2.4G Wi-Fi SSID，为空则跳过联网（仅能配对）。
+
+    config TWS_WIFI_PASS
+        string "Wi-Fi 密码"
+        default ""
+
+    config TWS_STREAM_URL
+        string "音频 URL (MP3 直链)"
+        default "https://dl.espressif.com/dl/audio/ff-16b-2c-44100hz.mp3"
+
+    config TWS_TARGET_NAME
+        string "目标蓝牙设备名关键字 (留空=第一个音频设备)"
+        default ""
+
+endmenu
