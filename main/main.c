@@ -331,9 +331,10 @@ static void pipeline_build(void)
     audio_pipeline_register(s_pipeline, s_raw, "raw");
     const char *tags[3] = {"http", "mp3", "raw"};
     audio_pipeline_link(s_pipeline, tags, 3);
-    audio_element_set_input_timeout(s_raw, pdMS_TO_TICKS(300));
+    audio_element_set_input_timeout(s_raw, pdMS_TO_TICKS(50));
+    /* 把 mp3 输出环加大，给蓝牙回调留余量 */
     s_pipeline_ready = true;
-    ESP_LOGI(TAG, "管线就绪");
+    ESP_LOGI(TAG, "管线就绪 heap=%u", (unsigned)esp_get_free_heap_size());
 }
 
 static void pipeline_start(void)
@@ -359,19 +360,31 @@ static void pipeline_stop(void)
     audio_pipeline_reset_elements(s_pipeline);
 }
 
+static volatile uint32_t s_underflow_cnt = 0;
+
 /* ============ A2DP 数据回调 ============ */
 static int32_t a2d_source_data_cb(uint8_t *data, int32_t len)
 {
     if (len <= 0 || data == NULL) return 0;
-    if (!s_raw || !s_pipeline_running || !s_audio_started) return 0;
-    if (s_paused) {
+    if (!s_raw || !s_pipeline_running || !s_audio_started || s_paused) {
         memset(data, 0, (size_t)len);
         return len;
     }
 
-    int ret = raw_stream_read(s_raw, (char *)data, len);
-    if (ret < 0) return 0;
-    return ret;
+    int got = 0;
+    while (got < len) {
+        int r = raw_stream_read(s_raw, (char *)data + got, len - got);
+        if (r <= 0) break;
+        got += r;
+    }
+    if (got < len) {
+        /* 数据没跟上：补静音，绝不返回短包，不然蓝牙协议栈一直刷 UNDERFLOW */
+        memset(data + got, 0, (size_t)(len - got));
+        if ((s_underflow_cnt++ % 200) == 0) {
+            ESP_LOGW(TAG, "欠载，补静音 %d/%d 次=%u", got, (int)len, (unsigned)s_underflow_cnt);
+        }
+    }
+    return len;
 }
 
 /* ============ AVRCP 耳机按键（TG 角色） ============ */
