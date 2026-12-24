@@ -1000,21 +1000,57 @@ static esp_err_t h_search(httpd_req_t *req)
     char src[16] = {0};
     if (httpd_query_key_value(req->uri, "source", src, sizeof(src)) != ESP_OK) strcpy(src, "netease");
     for (char *p = src; *p; p++) if (*p >= 'A' && *p <= 'Z') *p += 32;
+    /* music-api 现在只认这几个源，老地址/不支持的直接回退网易云 */
+    if (strcmp(src, "netease") && strcmp(src, "bilibili") && strcmp(src, "joox")) strcpy(src, "netease");
 
     char enc[512];
     url_encode(q, enc, sizeof(enc));
     char url[768];
     snprintf(url, sizeof(url), API_BASE "?types=search&source=%s&name=%s&count=10&pages=1", src, enc);
 
-    int len = 0;
-    char *body = http_get_alloc(url, &len);
-    if (!body || len <= 0) {
-        if (body) free(body);
-        return httpd_resp_sendstr(req, "{\"error\":\"API 请求失败\"}");
+    /* 上游偶发返回空数组或超时，重试最多 3 次 */
+    cJSON *root = NULL;
+    int last_len = 0;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        int len = 0;
+        char *body = http_get_alloc(url, &len);
+        last_len = len;
+        if (!body || len <= 0) {
+            if (body) free(body);
+            ESP_LOGW(TAG, "搜索第%d次失败 len=%d", attempt + 1, len);
+            vTaskDelay(pdMS_TO_TICKS(400));
+            continue;
+        }
+        cJSON *r = cJSON_Parse(body);
+        free(body);
+        if (!r) {
+            ESP_LOGW(TAG, "搜索第%d次返回非JSON len=%d", attempt + 1, len);
+            vTaskDelay(pdMS_TO_TICKS(400));
+            continue;
+        }
+        if (cJSON_IsArray(r) && cJSON_GetArraySize(r) == 0) {
+            cJSON_Delete(r);
+            ESP_LOGW(TAG, "搜索第%d次空结果，重试", attempt + 1);
+            vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
+        }
+        if (cJSON_IsObject(r)) {
+            cJSON *er = cJSON_GetObjectItem(r, "error");
+            if (er) {
+                ESP_LOGW(TAG, "搜索第%d次上游报错: %s", attempt + 1, cJSON_IsString(er) ? er->valuestring : "?");
+                cJSON_Delete(r);
+                vTaskDelay(pdMS_TO_TICKS(400));
+                continue;
+            }
+        }
+        root = r;
+        break;
     }
-    cJSON *root = cJSON_Parse(body);
-    free(body);
-    if (!root) return httpd_resp_sendstr(req, "{\"error\":\"API 返回不是JSON\"}");
+    if (!root) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "{\"error\":\"搜索失败，上游无响应(len=%d)\"}", last_len);
+        return httpd_resp_sendstr(req, msg);
+    }
 
     cJSON *out = cJSON_CreateArray();
     cJSON *it = NULL;

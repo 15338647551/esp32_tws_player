@@ -56,8 +56,6 @@ static const char INDEX_HTML[] =
 "<option value='netease'>网易云 netease</option>\n"
 "<option value='bilibili'>B站 bilibili</option>\n"
 "<option value='joox'>joox</option>\n"
-"<option value='tencent'>QQ tencent</option>\n"
-"<option value='kuwo'>酷我 kuwo</option>\n"
 "</select>\n"
 "<div class='row'><input id='kw' placeholder='歌名 / 歌手'><button onclick='doSearch()'>搜索</button></div>\n"
 "<div id='sr'></div>\n"
